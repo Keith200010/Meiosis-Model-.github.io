@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>减数分裂数学模型</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+    
+    <!-- 内联数据区 -->
+    <script>
+        // 原始数据 - 修正了数量变化的时间点
+        const source_data = {
+            substances: ['染色体数量', 'DNA 分子数量', '染色单体数量', '同源染色体对数'],
+            stages: ['间期（G₂期）', '减数第一次分裂 - 前期', '减数第一次分裂 - 中期', '减数第一次分裂 - 后期', '减数第一次分裂 - 末期', '减数第二次分裂 - 前期', '减数第二次分裂 - 中期', '减数第二次分裂 - 后期', '减数第二次分裂 - 末期（卵细胞）'],
+            values: [
+                ['2N', '2N', '2N', '2N', 'N', 'N', 'N', '2N', 'N'], // 染色体数量：减一末期直接变为N
+                ['4N', '4N', '4N', '4N', '2N', '2N', '2N', '2N', 'N'], // DNA数量：减一末期直接变为2N
+                ['4N', '4N', '4N', '4N', '2N', '2N', '2N', '0', '0'], // 染色单体：减二后期直接变为0
+                ['N', 'N', 'N', 'N', '0', '0', '0', '0', '0'] // 同源染色体：减一末期直接变为0
+            ],
+            // 定义变化发生的阶段索引，用于绘制垂直连接线
+            changePoints: {
+                '染色体数量': [4], // 减一末期
+                'DNA 分子数量': [4, 8], // 减一末期和减二末期
+                '染色单体数量': [7], // 减二后期
+                '同源染色体对数': [4] // 减一末期
+            }
+        };
+
+        // 各时期特点
+        const stage_features = {
+            '间期（G₂期）': 'DNA复制完成，染色体呈染色质状态，准备进入分裂期',
+            '减数第一次分裂 - 前期': '同源染色体联会形成四分体，可能发生交叉互换',
+            '减数第一次分裂 - 中期': '同源染色体排列在赤道板两侧',
+            '减数第一次分裂 - 后期': '同源染色体分离，非同源染色体自由组合',
+            '减数第一次分裂 - 末期': '细胞分裂为两个子细胞，染色体数目减半（断崖式下降）',
+            '减数第二次分裂 - 前期': '染色体再次凝聚，核膜核仁消失',
+            '减数第二次分裂 - 中期': '染色体着丝点排列在赤道板上',
+            '减数第二次分裂 - 后期': '着丝点分裂，姐妹染色单体分离（染色单体数量断崖式下降）',
+            '减数第二次分裂 - 末期（卵细胞）': '形成一个卵细胞和三个极体，DNA数量最终减半'
+        };
+
+        // 颜色配置
+        const colors = {
+            '染色体数量': '#EF4444',
+            'DNA 分子数量': '#3B82F6',
+            '染色单体数量': '#10B981',
+            '同源染色体对数': '#8B5CF6'
+        };
+
+        // 当前N值（2、3、4分别对应4、6、8条染色体）
+        let currentN = 2;
+    </script>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-7xl">
+        <!-- 标题区域 -->
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800 mb-2">
+                <i class="fas fa-dna text-indigo-600 mr-3"></i>
+                减数分裂数学模型
+            </h1>
+            <p class="text-gray-600 text-lg">高中生物学减数分裂过程中染色体、DNA、染色单体数量变化可视化</p>
+        </div>
+
+        <!-- 三段式卡片布局 -->
+        <div class="space-y-6">
+            
+            <!-- 上段：分裂时期特点 -->
+            <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow duration-300">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4 flex items-center">
+                    <i class="fas fa-info-circle text-blue-500 mr-2"></i>
+                    减数分裂各时期特点
+                </h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="features-container">
+                    <!-- 时期特点卡片将通过JavaScript生成 -->
+                </div>
+            </div>
+
+            <!-- 中段：曲线图 -->
+            <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow duration-300">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4 md:mb-0 flex items-center">
+                        <i class="fas fa-chart-line text-green-500 mr-2"></i>
+                        数量变化曲线图（修正版）
+                    </h2>
+                    
+                    <!-- 染色体数目切换控件 -->
+                    <div class="flex items-center space-x-4 bg-gray-50 p-3 rounded-lg">
+                        <span class="text-gray-700 font-medium">染色体数目：</span>
+                        <div class="flex space-x-2">
+                            <button onclick="changeN(2)" id="btn-4" class="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors">4条</button>
+                            <button onclick="changeN(3)" id="btn-6" class="px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400 transition-colors">6条</button>
+                            <button onclick="changeN(4)" id="btn-8" class="px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400 transition-colors">8条</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 图例 -->
+                <div class="flex flex-wrap gap-3 mb-6" id="legend-container">
+                    <!-- 图例将通过JavaScript生成 -->
+                </div>
+
+                <!-- 图表容器 -->
+                <div class="relative h-96">
+                    <canvas id="meiosisChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 下段：数据表格 -->
+            <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow duration-300">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4 flex items-center">
+                    <i class="fas fa-table text-purple-500 mr-2"></i>
+                    减数分裂各时期数量变化数据
+                </h2>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full bg-white border border-gray-200 rounded-lg">
+                        <thead class="bg-gray-50">
+                            <tr id="table-header">
+                                <!-- 表头将通过JavaScript生成 -->
+                            </tr>
+                        </thead>
+                        <tbody id="table-body">
+                            <!-- 表格内容将通过JavaScript生成 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- 说明区域 -->
+        <div class="mt-8 bg-blue-50 border-l-4 border-blue-500 p-4 rounded-r-lg">
+            <h3 class="font-bold text-blue-800 mb-2">模型说明</h3>
+            <p class="text-blue-700 text-sm">
+                本模型修正了数量变化曲线，准确展示了减数分裂过程中断崖式变化：
+                1. 染色体数量在减数第一次分裂末期直接减半
+                2. DNA分子数量在减数第一次分裂末期直接减半
+                3. 染色单体在减数第二次分裂后期因着丝点分裂而消失
+                4. 同源染色体对数在减数第一次分裂末期变为0
+                通过点击图例可隐藏/显示曲线，通过按钮可切换染色体数目（4条、6条、8条）。
+            </p>
+        </div>
+    </div>
+
+    <script>
+        let meiosisChart;
+
+        // 初始化页面
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeFeatures();
+            initializeLegend();
+            initializeTable();
+            initializeChart();
+        });
+
+        // 初始化时期特点卡片
+        function initializeFeatures() {
+            const container = document.getElementById('features-container');
+            Object.entries(stage_features).forEach(([stage, feature]) => {
+                const card = document.createElement('div');
+                card.className = 'bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-lg p-4 hover:shadow-md transition-shadow';
+                card.innerHTML = `
+                    <h3 class="font-bold text-gray-800 mb-2">${stage}</h3>
+                    <p class="text-gray-600 text-sm">${feature}</p>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        // 初始化图例
+        function initializeLegend() {
+            const container = document.getElementById('legend-container');
+            source_data.substances.forEach(substance => {
+                const legendItem = document.createElement('div');
+                legendItem.className = 'flex items-center cursor-pointer';
+                legendItem.innerHTML = `
+                    <div class="w-4 h-4 rounded-full mr-2" style="background-color: ${colors[substance]}"></div>
+                    <span class="text-gray-700 font-medium">${substance}</span>
+                `;
+                legendItem.onclick = () => toggleSeries(substance);
+                container.appendChild(legendItem);
+            });
+        }
+
+        // 初始化数据表格
+        function initializeTable() {
+            const header = document.getElementById('table-header');
+            const body = document.getElementById('table-body');
+
+            // 创建表头
+            let headerHTML = '<th class="py-3 px-4 bg-gray-100 text-left text-gray-700 font-semibold border-b">物质类别</th>';
+            source_data.stages.forEach(stage => {
+                headerHTML += `<th class="py-3 px-4 bg-gray-100 text-left text-gray-700 font-semibold border-b">${stage}</th>`;
+            });
+            header.innerHTML = headerHTML;
+
+            // 创建表格内容
+            source_data.substances.forEach((substance, index) => {
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50';
+                let rowHTML = `<td class="py-3 px-4 border-b font-medium text-gray-800">${substance}</td>`;
+                source_data.values[index].forEach(value => {
+                    rowHTML += `<td class="py-3 px-4 border-b text-gray-600">${value}</td>`;
+                });
+                row.innerHTML = rowHTML;
+                body.appendChild(row);
+            });
+        }
+
+        // 初始化图表
+        function initializeChart() {
+            const ctx = document.getElementById('meiosisChart').getContext('2d');
+            
+            const datasets = source_data.substances.map((substance, index) => {
+                return {
+                    label: substance,
+                    data: calculateData(index),
+                    borderColor: colors[substance],
+                    backgroundColor: colors[substance] + '20',
+                    borderWidth: 3,
+                    fill: false,
+                    tension: 0, // 0值表示直线，实现断崖式效果
+                    pointRadius: 6,
+                    pointHoverRadius: 8,
+                    pointBackgroundColor: colors[substance],
+                    pointBorderColor: '#ffffff',
+                    pointBorderWidth: 2,
+                    // 存储变化点信息，用于自定义绘制
+                    changePoints: source_data.changePoints[substance]
+                };
+            });
+
+            meiosisChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: source_data.stages,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                            titleColor: '#ffffff',
+                            bodyColor: '#ffffff',
+                            borderColor: '#374151',
+                            borderWidth: 1,
+                            cornerRadius: 8,
+                            displayColors: true,
+                            callbacks: {
+                                title: function(context) {
+                                    return source_data.stages[context[0].dataIndex];
+                                },
+                                label: function(context) {
+                                    return context.dataset.label + ': ' + context.parsed.y;
+                                }
+                            }
+                        },
+                        // 自定义绘制断崖式连接线
+                        afterDraw: function(chart) {
+                            const ctx = chart.ctx;
+                            const xAxis = chart.scales.x;
+                            const yAxis = chart.scales.y;
+                            
+                            chart.data.datasets.forEach(dataset => {
+                                if (!dataset.changePoints || dataset.hidden) return;
+                                
+                                ctx.save();
+                                ctx.strokeStyle = dataset.borderColor;
+                                ctx.lineWidth = dataset.borderWidth;
+                                
+                                dataset.changePoints.forEach(pointIndex => {
+                                    if (pointIndex <= 0 || pointIndex >= dataset.data.length) return;
+                                    
+                                    // 获取前一个点和当前点的坐标
+                                    const prevX = xAxis.getPixelForTick(pointIndex - 1);
+                                    const currX = xAxis.getPixelForTick(pointIndex);
+                                    const prevY = yAxis.getPixelForValue(dataset.data[pointIndex - 1]);
+                                    const currY = yAxis.getPixelForValue(dataset.data[pointIndex]);
+                                    
+                                    // 绘制垂直连接线（断崖）
+                                    ctx.beginPath();
+                                    ctx.moveTo(currX, prevY);
+                                    ctx.lineTo(currX, currY);
+                                    ctx.stroke();
+                                });
+                                
+                                ctx.restore();
+                            });
+                        }
+                    },
+                    scales: {
+                        x: {
+                            display: true,
+                            title: {
+                                display: true,
+                                text: '减数分裂时期',
+                                font: {
+                                    size: 14,
+                                    weight: 'bold'
+                                }
+                            },
+                            ticks: {
+                                maxRotation: 45,
+                                font: {
+                                    size: 11
+                                }
+                            },
+                            grid: {
+                                color: 'rgba(0, 0, 0, 0.1)'
+                            }
+                        },
+                        y: {
+                            display: true,
+                            title: {
+                                display: true,
+                                text: '数量',
+                                font: {
+                                    size: 14,
+                                    weight: 'bold'
+                                }
+                            },
+                            beginAtZero: true,
+                            grid: {
+                                color: 'rgba(0, 0, 0, 0.1)'
+                            },
+                            ticks: {
+                                stepSize: 1
+                            }
+                        }
+                    },
+                    interaction: {
+                        mode: 'nearest',
+                        axis: 'x',
+                        intersect: false
+                    },
+                    elements: {
+                        point: {
+                            hoverBackgroundColor: '#ffffff',
+                            hoverBorderWidth: 3
+                        }
+                    }
+                }
+            });
+        }
+
+        // 计算实际数据值
+        function calculateData(substanceIndex) {
+            const values = source_data.values[substanceIndex];
+            return values.map(value => parseValue(value));
+        }
+
+        // 解析N表达式为实际数值
+        function parseValue(valueStr) {
+            if (valueStr === '0') return 0;
+            if (valueStr === 'N') return currentN;
+            if (valueStr === '2N') return 2 * currentN;
+            if (valueStr === '4N') return 4 * currentN;
+            return 0;
+        }
+
+        // 切换染色体数目
+        function changeN(n) {
+            currentN = n;
+            
+            // 更新按钮样式
+            document.getElementById('btn-4').className = n === 2 ? 'px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors' : 'px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400 transition-colors';
+            document.getElementById('btn-6').className = n === 3 ? 'px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors' : 'px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400 transition-colors';
+            document.getElementById('btn-8').className = n === 4 ? 'px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors' : 'px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400 transition-colors';
+            
+            // 更新图表数据
+            source_data.substances.forEach((substance, index) => {
+                meiosisChart.data.datasets[index].data = calculateData(index);
+            });
+            meiosisChart.update();
+        }
+
+        // 切换曲线显示/隐藏
+        function toggleSeries(substance) {
+            const index = source_data.substances.indexOf(substance);
+            if (index !== -1) {
+                meiosisChart.data.datasets[index].hidden = !meiosisChart.data.datasets[index].hidden;
+                meiosisChart.update();
+            }
+        }
+    </script>
+</body>
+</html>
+    
